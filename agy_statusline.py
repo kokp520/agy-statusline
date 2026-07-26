@@ -409,7 +409,7 @@ def ind_tokens(p, t):
     total = p.total_tokens
     if total is None:
         return None
-    return f"{t.fg(170,170,170)}{t.glyph('','Tk')} {total}{t.reset()}"
+    return f"{t.fg(170,170,170)}Token {total}{t.reset()}"
 
 def _format_k(num: int) -> str:
     if num >= 1000000:
