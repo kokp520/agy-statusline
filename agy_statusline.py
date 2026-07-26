@@ -11,11 +11,19 @@ See README.md for full documentation.
 from __future__ import annotations
 
 import argparse
+import glob
+import importlib.util
 import json
 import os
 import re
 import subprocess
 import sys
+
+try:
+    import psutil
+    HAS_PSUTIL = True
+except ImportError:
+    HAS_PSUTIL = False
 
 __version__ = "1.0.0"
 
@@ -397,6 +405,27 @@ def ind_cid(p, t):
     return f"{t.fg(150,150,150)}{t.glyph('󰍪','#')} {str(cid)[:8]}{t.reset()}"
 
 
+@indicator("cpu", "System CPU usage")
+def ind_cpu(p, t):
+    if not HAS_PSUTIL:
+        return f"{t.fg(240, 80, 80)}⚠️ CPU (pip install psutil){t.reset()}"
+    pct = psutil.cpu_percent(interval=None) # Non-blocking if called repeatedly, but first call might be 0.0. To fix, interval=0.1, but that blocks. 
+    # Actually, interval=0 is fine, it will return the usage since the last call or 0.
+    # In a one-shot script, interval=None is 0.0, so we use a small interval or just accept it.
+    # Let's use interval=0.1 to get a real reading for a CLI statusline.
+    pct = psutil.cpu_percent(interval=0.1)
+    color = t.pct_color(pct, invert=True)
+    return f"{t.fg(170,170,170)}{t.glyph('','CPU')} {color}{pct:.1f}%{t.reset()}"
+
+@indicator("memory", "System Memory usage")
+def ind_memory(p, t):
+    if not HAS_PSUTIL:
+        return f"{t.fg(240, 80, 80)}⚠️ MEM (pip install psutil){t.reset()}"
+    mem = psutil.virtual_memory()
+    pct = mem.percent
+    color = t.pct_color(pct, invert=True)
+    return f"{t.fg(170,170,170)}{t.glyph('','MEM')} {color}{pct:.1f}%{t.reset()}"
+
 # --------------------------------------------------------------------------
 # Render
 # --------------------------------------------------------------------------
@@ -413,6 +442,10 @@ def build_segments(p: Payload, t: Presentation, config: dict) -> list:
         names = list(DEFAULT_ORDER)
     out = []
     for name in names:
+        if name == "ALIGN_RIGHT":
+            out.append("ALIGN_RIGHT")
+            continue
+            
         if toggles is not None and not toggles.get(name, False):
             continue
         meta = get_indicator(name)
@@ -420,8 +453,8 @@ def build_segments(p: Payload, t: Presentation, config: dict) -> list:
             continue
         try:
             seg = meta["fn"](p, t)
-        except Exception:
-            seg = None
+        except Exception as e:
+            seg = f"{t.fg(240, 80, 80)}⚠️ [{name}] Error{t.reset()}"
         if seg:
             out.append(seg)
     return out
@@ -431,6 +464,26 @@ def render(segments: list, config: dict, p: Payload) -> str:
         return ""
     sep = config.get("separator", " │ ")
     width = config.get("max_width") or p.terminal_width or 0
+    
+    if "ALIGN_RIGHT" in segments:
+        idx = segments.index("ALIGN_RIGHT")
+        left_segs = segments[:idx]
+        right_segs = segments[idx+1:]
+        
+        # Format left and right
+        left_str = sep.join(left_segs)
+        right_str = sep.join(right_segs)
+        
+        left_len = visible_len(left_str)
+        right_len = visible_len(right_str)
+        
+        if width > 0 and width > (left_len + right_len):
+            spaces = width - left_len - right_len
+            return left_str + (" " * spaces) + right_str
+        else:
+            # Fallback if no width or not enough space
+            return left_str + sep + right_str
+
     if width and width > 0:
         lines, cur = [], ""
         for seg in segments:
@@ -445,6 +498,25 @@ def render(segments: list, config: dict, p: Payload) -> str:
         return "\n".join(lines)
     return sep.join(segments)
 
+
+# --------------------------------------------------------------------------
+# Plugins
+# --------------------------------------------------------------------------
+def load_plugins():
+    plugin_dirs = [
+        os.path.expanduser("~/.config/agy-statusline/plugins"),
+        os.path.expanduser("~/.agy-statusline/plugins"),
+    ]
+    for d in plugin_dirs:
+        if os.path.isdir(d):
+            for path in glob.glob(os.path.join(d, "*.py")):
+                name = os.path.basename(path)[:-3]
+                try:
+                    spec = importlib.util.spec_from_file_location(f"agy_plugin_{name}", path)
+                    mod = importlib.util.module_from_spec(spec)
+                    spec.loader.exec_module(mod)
+                except Exception as e:
+                    print(f"Failed to load plugin {path}: {e}", file=sys.stderr)
 
 # --------------------------------------------------------------------------
 # Config + CLI
@@ -520,10 +592,12 @@ def main(argv=None):
         print(f"agy-statusline {__version__}")
         return 0
     if args.list:
+        load_plugins()
         for n, d in sorted(list_indicators().items()):
             print(f"  {n:<16} {d}")
         return 0
 
+    load_plugins()
     config = load_config(args.config)
     classic = args.classic or (config.get("theme") == "classic")
     theme = Presentation(classic=classic)

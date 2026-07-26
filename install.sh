@@ -9,6 +9,9 @@ PY="${PYTHON:-python3}"
 
 command -v "$PY" >/dev/null 2>&1 || { echo "python3 not found"; exit 1; }
 
+echo "Installing required dependencies..."
+"$PY" -m pip install -q psutil --upgrade || echo "Warning: failed to install psutil, CPU/MEM indicators will not work"
+
 echo "Installing agy-statusline to $DEST"
 mkdir -p "$DEST"
 cp -R "$SRC/agy_statusline.py" "$SRC/config.json" "$DEST/"
