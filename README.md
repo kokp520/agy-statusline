@@ -1,5 +1,7 @@
 # agy-statusline
 
+[English](README.md) | [繁體中文](README.zh-TW.md)
+
 Statusline for [Antigravity CLI](https://github.com/google-antigravity/antigravity-cli) (`agy`). Reads JSON payload piped from the `statusLine` command and renders configurable indicators.
 
 ## Requirements

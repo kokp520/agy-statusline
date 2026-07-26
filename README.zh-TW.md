@@ -1,5 +1,7 @@
 # agy-statusline
 
+[English](README.md) | [繁體中文](README.zh-TW.md)
+
 適用於 [Antigravity CLI](https://github.com/google-antigravity/antigravity-cli)（`agy`）的狀態列。讀取 `agy` 透過 `statusLine` 指令傳入的 JSON payload，渲染自訂指標並輸出。
 
 ## 環境需求
