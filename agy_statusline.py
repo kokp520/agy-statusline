@@ -22,11 +22,23 @@ __version__ = "1.0.0"
 # --------------------------------------------------------------------------
 # Theme
 # --------------------------------------------------------------------------
-class Theme:
-    """ANSI truecolor theme. `classic` disables all color/escape codes."""
+class Presentation:
+    """Encapsulates all ANSI truecolor theme and UI formatting logic. `classic` disables all color/escape codes."""
     def __init__(self, classic: bool = False):
         self.classic = classic
         self.nerd = not classic
+
+        self.STATE_COLORS = {
+            "idle": (80, 200, 120),
+            "thinking": (90, 170, 240),
+            "working": (240, 200, 80),
+            "tool_use": (200, 120, 220),
+            "initializing": (150, 150, 150),
+        }
+        self.STATE_LABELS = {
+            "idle": "READY", "thinking": "THINK", "working": "WORK",
+            "tool_use": "TOOL", "initializing": "INIT",
+        }
 
     def fg(self, r, g, b):
         return "" if self.classic else f"\033[38;2;{r};{g};{b}m"
@@ -43,6 +55,43 @@ class Theme:
     def glyph(self, nerd: str, ascii_: str) -> str:
         """Pick a Nerd Font glyph or an ASCII fallback."""
         return nerd if self.nerd else ascii_
+
+    def make_bar(self, pct: float, width: int = 8) -> str:
+        pct = max(0.0, min(100.0, float(pct)))
+        filled = round(pct / 100.0 * width)
+        if self.nerd:
+            return "█" * filled + "░" * (width - filled)
+        return "#" * filled + "-" * (width - filled)
+
+    def pct_color(self, pct: float, invert: bool = False) -> str:
+        """Color for a percentage. invert=True means a high value is bad
+        (e.g. context window used); default means a low value is bad (quota)."""
+        pct = max(0.0, min(100.0, float(pct)))
+        if invert:
+            if pct >= 80: return self.fg(240, 80, 80)
+            if pct >= 60: return self.fg(240, 140, 60)
+            if pct >= 40: return self.fg(240, 200, 80)
+            return self.fg(80, 200, 120)
+        if pct >= 70: return self.fg(80, 200, 120)
+        if pct >= 40: return self.fg(240, 200, 80)
+        if pct >= 20: return self.fg(240, 140, 60)
+        return self.fg(240, 80, 80)
+
+    def fmt_duration(self, secs) -> str:
+        try:
+            secs = int(secs)
+        except (TypeError, ValueError):
+            return "—"
+        if secs < 0:
+            return "—"
+        h, rem = divmod(secs, 3600)
+        m, s = divmod(rem, 60)
+        if h:
+            return f"{h}h{m:02d}m"
+        if m:
+            return f"{m}m{s:02d}s"
+        return f"{s}s"
+
 
 
 # --------------------------------------------------------------------------
@@ -77,6 +126,88 @@ class Payload:
     @property
     def terminal_width(self):
         return self.get("terminal_width") or self.get("width") or 0
+
+    @property
+    def model_name(self) -> str | None:
+        return (self.get("model", "display_name")
+                or self.get("model", "id")
+                or self.get("model_name"))
+
+    @property
+    def context_used_pct(self) -> float | None:
+        return self.get("context_window", "used_percentage")
+
+    @property
+    def quota_remaining_pct(self) -> float | None:
+        q = self.get("quota", "gemini-5h") or self.get("quota", "gemini-5m") or {}
+        rem = q.get("remaining_fraction") if isinstance(q, dict) else None
+        if rem is None:
+            return None
+        pct = rem * 100 if rem <= 1 else rem
+        return max(0.0, min(100.0, float(pct)))
+
+    @property
+    def quota_reset_seconds(self) -> int | None:
+        q = self.get("quota", "gemini-5h") or {}
+        return q.get("reset_in_seconds") if isinstance(q, dict) else None
+
+    @property
+    def vcs_branch(self) -> str | None:
+        branch = self.get("vcs", "branch")
+        if not branch:
+            branch = _git_branch()
+        return branch
+
+    @property
+    def vcs_dirty(self) -> bool:
+        branch = self.get("vcs", "branch")
+        if branch:
+            return bool(self.get("vcs", "dirty", default=False))
+        return _git_dirty() if _git_branch() else False
+
+    @property
+    def sandbox_enabled(self) -> bool | None:
+        return self.get("sandbox", "enabled")
+
+    @property
+    def sandbox_allow_network(self) -> bool:
+        return bool(self.get("sandbox", "allow_network"))
+
+    @property
+    def plan_tier(self) -> str | None:
+        return self.get("plan_tier") or self.get("plan")
+
+    @property
+    def artifact_count(self) -> int | None:
+        return self.get("artifact_count")
+
+    @property
+    def subagents_count(self) -> int | None:
+        s = self.get("subagents")
+        return len(s) if isinstance(s, list) else s
+
+    @property
+    def task_count(self) -> int | None:
+        return self.get("task_count")
+
+    @property
+    def total_tokens(self) -> int | None:
+        inp = self.get("context_window", "total_input_tokens") or 0
+        out = self.get("context_window", "total_output_tokens") or 0
+        if not inp and not out:
+            inp = self.get("context_window", "current_usage", "input_tokens") or 0
+            out = self.get("context_window", "current_usage", "output_tokens") or 0
+        total = (inp or 0) + (out or 0)
+        return total if total else None
+
+    @property
+    def cli_version(self) -> str | None:
+        return self.get("version") or self.get("cli_version")
+
+    @property
+    def conversation_id(self) -> str | None:
+        return self.get("conversation_id")
+
 
 
 # --------------------------------------------------------------------------
@@ -117,42 +248,6 @@ def visible_len(s: str) -> int:
     """Length of a string ignoring ANSI escape codes."""
     return len(_ANSI_RE.sub("", s))
 
-def make_bar(pct: float, width: int = 8, theme: Theme = None) -> str:
-    pct = max(0.0, min(100.0, float(pct)))
-    filled = round(pct / 100.0 * width)
-    if theme is None or theme.nerd:
-        return "█" * filled + "░" * (width - filled)
-    return "#" * filled + "-" * (width - filled)
-
-def pct_color(theme: Theme, pct: float, invert: bool = False) -> str:
-    """Color for a percentage. invert=True means a high value is bad
-    (e.g. context window used); default means a low value is bad (quota)."""
-    pct = max(0.0, min(100.0, float(pct)))
-    if invert:
-        if pct >= 80: return theme.fg(240, 80, 80)
-        if pct >= 60: return theme.fg(240, 140, 60)
-        if pct >= 40: return theme.fg(240, 200, 80)
-        return theme.fg(80, 200, 120)
-    if pct >= 70: return theme.fg(80, 200, 120)
-    if pct >= 40: return theme.fg(240, 200, 80)
-    if pct >= 20: return theme.fg(240, 140, 60)
-    return theme.fg(240, 80, 80)
-
-def fmt_duration(secs) -> str:
-    try:
-        secs = int(secs)
-    except (TypeError, ValueError):
-        return "—"
-    if secs < 0:
-        return "—"
-    h, rem = divmod(secs, 3600)
-    m, s = divmod(rem, 60)
-    if h:
-        return f"{h}h{m:02d}m"
-    if m:
-        return f"{m}m{s:02d}s"
-    return f"{s}s"
-
 def _run(cmd):
     try:
         return subprocess.run(cmd, capture_output=True, text=True,
@@ -174,20 +269,8 @@ def _git_dirty():
 # read what you need from `p` (Payload), format a string with `t` (Theme),
 # and return it. Then toggle/order it from config.json. That's it.
 # --------------------------------------------------------------------------
-STATE_COLORS = {
-    "idle": (80, 200, 120),
-    "thinking": (90, 170, 240),
-    "working": (240, 200, 80),
-    "tool_use": (200, 120, 220),
-    "initializing": (150, 150, 150),
-}
-STATE_LABELS = {
-    "idle": "READY", "thinking": "THINK", "working": "WORK",
-    "tool_use": "TOOL", "initializing": "INIT",
-}
-
 @indicator("agent_state", "Agent state (idle/thinking/working/tool_use)")
-def ind_agent_state(p: Payload, t: Theme):
+def ind_agent_state(p: Payload, t: Presentation):
     state = str(p.agent_state).lower()
     glyphs = {
         "idle": ("", "●"),
@@ -197,58 +280,48 @@ def ind_agent_state(p: Payload, t: Theme):
         "initializing": ("", "○"),
     }
     ng, ag = glyphs.get(state, ("", "○"))
-    color = t.fg(*STATE_COLORS.get(state, (150, 150, 150)))
-    label = STATE_LABELS.get(state, state.upper())
+    color = t.fg(*t.STATE_COLORS.get(state, (150, 150, 150)))
+    label = t.STATE_LABELS.get(state, state.upper())
     return f"{color}{t.glyph(ng, ag)} {label}{t.reset()}"
 
 @indicator("model", "Active model display name or id")
 def ind_model(p, t):
-    name = (p.get("model", "display_name")
-            or p.get("model", "id")
-            or p.get("model_name") or "")
+    name = p.model_name
     if not name:
         return None
     return f"{t.fg(150,170,230)}{t.glyph('','M')} {name}{t.reset()}"
 
 @indicator("context", "Context window used % with a bar")
 def ind_context(p, t):
-    used = p.get("context_window", "used_percentage")
+    used = p.context_used_pct
     if used is None:
         return None
-    color = pct_color(t, used, invert=True)
-    bar = make_bar(used, width=8, theme=t)
+    color = t.pct_color(used, invert=True)
+    bar = t.make_bar(used, width=8)
     return (f"{t.fg(170,170,170)}{t.glyph('󱍏','ctx')} "
             f"{color}{bar} {used:.0f}%{t.reset()}")
 
 @indicator("quota", "Gemini 5h quota remaining %")
 def ind_quota(p, t):
-    q = p.get("quota", "gemini-5h") or p.get("quota", "gemini-5m") or {}
-    rem = q.get("remaining_fraction") if isinstance(q, dict) else None
-    if rem is None:
+    pct = p.quota_remaining_pct
+    if pct is None:
         return None
-    pct = rem * 100 if rem <= 1 else rem
-    pct = max(0, min(100, pct))
-    color = pct_color(t, pct)
+    color = t.pct_color(pct)
     return f"{t.fg(170,170,170)}{t.glyph('󰓎','Q')} {color}{pct:.0f}%{t.reset()}"
 
 @indicator("quota_reset", "Time until quota resets")
 def ind_quota_reset(p, t):
-    q = p.get("quota", "gemini-5h") or {}
-    secs = q.get("reset_in_seconds") if isinstance(q, dict) else None
+    secs = p.quota_reset_seconds
     if secs is None:
         return None
-    return f"{t.fg(170,170,170)}{t.glyph('⌛','⏱')} {fmt_duration(secs)}{t.reset()}"
+    return f"{t.fg(170,170,170)}{t.glyph('⌛','⏱')} {t.fmt_duration(secs)}{t.reset()}"
 
 @indicator("git_branch", "Current VCS branch + dirty state")
 def ind_git(p, t):
-    branch = p.get("vcs", "branch")
-    if branch:
-        dirty = bool(p.get("vcs", "dirty", default=False))
-    else:
-        branch = _git_branch()
-        dirty = _git_dirty() if branch else False
+    branch = p.vcs_branch
     if not branch:
         return None
+    dirty = p.vcs_dirty
     color = t.fg(240, 120, 120) if dirty else t.fg(90, 170, 240)
     mark = "*" if dirty else ""
     return f"{color}{t.glyph('','⎇')} {branch}{mark}{t.reset()}"
@@ -263,12 +336,11 @@ def ind_cwd(p, t):
 
 @indicator("sandbox", "Sandbox status (off / net / no-net)")
 def ind_sandbox(p, t):
-    enabled = p.get("sandbox", "enabled")
+    enabled = p.sandbox_enabled
     if enabled is None:
         return None
     if enabled:
-        net = p.get("sandbox", "allow_network")
-        label = "net" if net else "no-net"
+        label = "net" if p.sandbox_allow_network else "no-net"
         color = t.fg(90, 200, 160)
     else:
         label = "off"
@@ -277,55 +349,49 @@ def ind_sandbox(p, t):
 
 @indicator("plan_tier", "Account plan tier")
 def ind_plan(p, t):
-    tier = p.get("plan_tier") or p.get("plan") or ""
+    tier = p.plan_tier
     if not tier:
         return None
     return f"{t.fg(240,200,90)}{t.glyph('󰖟','*')} {tier}{t.reset()}"
 
 @indicator("artifacts", "Artifact count")
 def ind_artifacts(p, t):
-    n = p.get("artifact_count")
+    n = p.artifact_count
     if n is None:
         return None
     return f"{t.fg(200,170,120)}{t.glyph('','Art')} {n}{t.reset()}"
 
 @indicator("subagents", "Active subagent count")
 def ind_subagents(p, t):
-    s = p.get("subagents")
-    n = len(s) if isinstance(s, list) else s
+    n = p.subagents_count
     if n is None:
         return None
     return f"{t.fg(180,140,220)}{t.glyph('󱙺','Ag')} {n}{t.reset()}"
 
 @indicator("tasks", "Background task count")
 def ind_tasks(p, t):
-    n = p.get("task_count")
+    n = p.task_count
     if n is None:
         return None
     return f"{t.fg(120,180,220)}{t.glyph('','Bg')} {n}{t.reset()}"
 
 @indicator("tokens", "Total session tokens")
 def ind_tokens(p, t):
-    inp = p.get("context_window", "total_input_tokens") or 0
-    out = p.get("context_window", "total_output_tokens") or 0
-    if not inp and not out:
-        inp = p.get("context_window", "current_usage", "input_tokens") or 0
-        out = p.get("context_window", "current_usage", "output_tokens") or 0
-    total = (inp or 0) + (out or 0)
-    if not total:
+    total = p.total_tokens
+    if total is None:
         return None
     return f"{t.fg(170,170,170)}{t.glyph('','Tk')} {total}{t.reset()}"
 
 @indicator("cli_version", "Antigravity CLI version")
 def ind_version(p, t):
-    v = p.get("version") or p.get("cli_version") or ""
+    v = p.cli_version
     if not v:
         return None
     return f"{t.fg(150,150,150)}{t.glyph('⚙','v')} {v}{t.reset()}"
 
 @indicator("conversation_id", "Conversation id (first 8 chars)")
 def ind_cid(p, t):
-    cid = p.get("conversation_id") or ""
+    cid = p.conversation_id
     if not cid:
         return None
     return f"{t.fg(150,150,150)}{t.glyph('󰍪','#')} {str(cid)[:8]}{t.reset()}"
@@ -334,7 +400,7 @@ def ind_cid(p, t):
 # --------------------------------------------------------------------------
 # Render
 # --------------------------------------------------------------------------
-def build_segments(p: Payload, t: Theme, config: dict) -> list:
+def build_segments(p: Payload, t: Presentation, config: dict) -> list:
     order = config.get("order")
     toggles = config.get("indicators")  # optional {name: bool}
     if order:
@@ -460,7 +526,7 @@ def main(argv=None):
 
     config = load_config(args.config)
     classic = args.classic or (config.get("theme") == "classic")
-    theme = Theme(classic=classic)
+    theme = Presentation(classic=classic)
 
     data = SAMPLE_PAYLOAD if args.self_test else load_payload()
     p = Payload(data)
