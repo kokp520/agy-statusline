@@ -5,6 +5,7 @@
   "order": [
     "agent_state",
     "model",
+    "plan_tier",
     "context",
     "quota",
     "quota_reset",
@@ -13,23 +14,31 @@
     "sandbox",
     "artifacts",
     "subagents",
-    "tasks"
+    "tasks",
+    "tokens",
+    "token_details",
+    "ALIGN_RIGHT",
+    "cpu",
+    "memory"
   ],
   "indicators": {
     "agent_state": true,
     "model": true,
+    "plan_tier": true,
     "context": true,
     "quota": true,
     "quota_reset": true,
     "git_branch": true,
     "cwd": true,
     "sandbox": true,
-    "plan_tier": false,
     "artifacts": true,
     "subagents": true,
     "tasks": true,
-    "tokens": false,
+    "tokens": true,
+    "token_details": true,
     "cli_version": false,
-    "conversation_id": false
+    "conversation_id": false,
+    "cpu": true,
+    "memory": true
   }
 }

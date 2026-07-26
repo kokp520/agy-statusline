@@ -186,6 +186,10 @@ class Payload:
         return self.get("plan_tier") or self.get("plan")
 
     @property
+    def project(self) -> str | None:
+        return self.get("project") or self.get("gcp_project")
+
+    @property
     def artifact_count(self) -> int | None:
         return self.get("artifact_count")
 
@@ -207,6 +211,16 @@ class Payload:
             out = self.get("context_window", "current_usage", "output_tokens") or 0
         total = (inp or 0) + (out or 0)
         return total if total else None
+
+    @property
+    def current_tokens(self) -> dict | None:
+        usage = self.get("context_window", "current_usage")
+        if usage and isinstance(usage, dict):
+            inp = usage.get("input_tokens", 0)
+            out = usage.get("output_tokens", 0)
+            if inp or out:
+                return {"in": inp, "out": out}
+        return None
 
     @property
     def cli_version(self) -> str | None:
@@ -241,9 +255,9 @@ def list_indicators():
     return {n: m["description"] for n, m in _REGISTRY.items()}
 
 DEFAULT_ORDER = [
-    "agent_state", "model", "context", "quota", "quota_reset",
-    "git_branch", "cwd", "sandbox", "plan_tier", "artifacts",
-    "subagents", "tasks", "tokens", "cli_version", "conversation_id",
+    "agent_state", "model", "project", "plan_tier", "context", "quota", "quota_reset",
+    "git_branch", "cwd", "sandbox", "artifacts",
+    "subagents", "tasks", "tokens", "token_details", "ALIGN_RIGHT", "cpu", "memory", "cli_version", "conversation_id",
 ]
 
 
@@ -362,6 +376,13 @@ def ind_plan(p, t):
         return None
     return f"{t.fg(240,200,90)}{t.glyph('󰖟','*')} {tier}{t.reset()}"
 
+@indicator("project", "Active Project (e.g. GCP)")
+def ind_project(p, t):
+    proj = p.project
+    if not proj:
+        return None
+    return f"{t.fg(100,200,100)}{t.glyph('󱃾','P')} {proj}{t.reset()}"
+
 @indicator("artifacts", "Artifact count")
 def ind_artifacts(p, t):
     n = p.artifact_count
@@ -389,6 +410,22 @@ def ind_tokens(p, t):
     if total is None:
         return None
     return f"{t.fg(170,170,170)}{t.glyph('','Tk')} {total}{t.reset()}"
+
+def _format_k(num: int) -> str:
+    if num >= 1000000:
+        return f"{num/1000000:.1f}M"
+    if num >= 1000:
+        return f"{num/1000:.1f}k"
+    return str(num)
+
+@indicator("token_details", "Detailed token usage (In/Out)")
+def ind_token_details(p, t):
+    cur = p.current_tokens
+    if not cur:
+        return None
+    i_str = _format_k(cur["in"])
+    o_str = _format_k(cur["out"])
+    return f"{t.fg(140,160,200)}In:{i_str} Out:{o_str}{t.reset()}"
 
 @indicator("cli_version", "Antigravity CLI version")
 def ind_version(p, t):
