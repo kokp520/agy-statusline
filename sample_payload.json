@@ -1,0 +1,24 @@
+{
+  "agent_state": "working",
+  "model": { "display_name": "Gemini 3 Pro", "id": "gemini-3-pro" },
+  "context_window": {
+    "used_percentage": 42.0,
+    "total_input_tokens": 12345,
+    "total_output_tokens": 678,
+    "current_usage": { "input_tokens": 1200, "output_tokens": 80 }
+  },
+  "vcs": { "branch": "main", "dirty": true, "type": "git" },
+  "sandbox": { "enabled": true, "allow_network": false },
+  "artifact_count": 3,
+  "subagents": [ {}, {} ],
+  "task_count": 1,
+  "plan_tier": "Pro",
+  "version": "1.4.2",
+  "cwd": "/Users/adiwu/flutterApp/agy-statusline",
+  "conversation_id": "a1b2c3d4e5f6",
+  "terminal_width": 120,
+  "quota": {
+    "gemini-5h": { "remaining_fraction": 0.63, "reset_in_seconds": 8421 },
+    "gemini-weekly": { "remaining_fraction": 0.21, "reset_in_seconds": 259200 }
+  }
+}

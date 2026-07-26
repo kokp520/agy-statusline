@@ -1,0 +1,35 @@
+{
+  "theme": "nerd",
+  "separator": " │ ",
+  "max_width": 0,
+  "order": [
+    "agent_state",
+    "model",
+    "context",
+    "quota",
+    "quota_reset",
+    "git_branch",
+    "cwd",
+    "sandbox",
+    "artifacts",
+    "subagents",
+    "tasks"
+  ],
+  "indicators": {
+    "agent_state": true,
+    "model": true,
+    "context": true,
+    "quota": true,
+    "quota_reset": true,
+    "git_branch": true,
+    "cwd": true,
+    "sandbox": true,
+    "plan_tier": false,
+    "artifacts": true,
+    "subagents": true,
+    "tasks": true,
+    "tokens": false,
+    "cli_version": false,
+    "conversation_id": false
+  }
+}
